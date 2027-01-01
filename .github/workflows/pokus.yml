@@ -1,0 +1,56 @@
+name: Kody zo Sloger feedu - jeden pokus
+
+# Nespusta sa samostatne, vola ho update-codes.yml. Kazdy pokus bezi na inom serveri GitHubu,
+# lebo web Slogera obcas niektory server odmietne chybou 403 (1. 1. 2027).
+on:
+  workflow_call:
+    inputs:
+      posledny:
+        description: posledny pokus - ked zlyha, zlyha cely beh a pride mail
+        type: boolean
+        default: false
+    outputs:
+      ok:
+        description: "1 = zoznam kodov je hotovy"
+        value: ${{ jobs.update.outputs.ok }}
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ok: ${{ steps.feed.outputs.ok }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Stiahnut feed a vygenerovat codes.json
+        id: feed
+        env:
+          POSLEDNY: ${{ inputs.posledny }}
+        run: |
+          if python3 update_codes.py; then
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          elif [ "$POSLEDNY" = "true" ]; then
+            echo "::error::Feed sa nepodarilo stiahnut ani z jedneho servera, plati posledny zoznam kodov"
+            exit 1
+          else
+            echo "ok=0" >> "$GITHUB_OUTPUT"
+            echo "::warning::Feed sa z tohto servera nestiahol, skusa sa dalsi"
+          fi
+
+      - name: Commitnut zmeny
+        if: steps.feed.outputs.ok == '1'
+        run: |
+          git config user.name "codes-bot"
+          git config user.email "actions@github.com"
+          git add codes.json
+          if git diff --cached --quiet; then
+            echo "Ziadne zmeny."
+          else
+            git commit -m "Aktualizacia codes.json ($(date -u +%Y-%m-%d))"
+            git push
+          fi
